@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Bot, ChevronRight, CircleCheck, CircleX, Code, LayoutPanelTop, MessageSquareText, SquareTerminal, UserRound } from 'lucide-vue-next'
+import { Bot, ChevronRight, CircleCheck, CircleX, Code, Hourglass, LayoutPanelTop, MessageSquareText, SquareTerminal, UserRound } from 'lucide-vue-next'
 import type { SessionRow } from '../api'
 import { ago, awaitsYou, clock, date, duration, headline, modelName, needsApproval, PENDING_TITLE, plainPrompt, tokens } from '../format'
 import EmptySession from './EmptySession.vue'
@@ -111,7 +111,7 @@ const tool = computed(() => toolKind(action.value.tool))
         <span class="flex shrink-0 items-center gap-1.5 font-semibold text-good" :title="`Fertig geworden ${date(s.finishedAt)}`">
           <span
             v-if="rank"
-            class="num grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[11px] font-bold"
+            class="num grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[12px] font-bold"
             :class="rank === 1 ? 'bg-good text-app' : 'bg-surface-3 text-ink-2'"
             :title="`Platz ${rank} der fertigen Sessions`"
           >{{ rank }}</span>
@@ -140,6 +140,12 @@ const tool = computed(() => toolKind(action.value.tool))
     <p v-if="!fresh" class="mt-1 truncate text-[13px] text-ink-3" :title="origin?.tip ?? ''">
       <template v-if="origin"><span class="font-medium text-ink-2">{{ origin.label }}</span> {{ origin.text }}</template>
       <template v-else>&nbsp;</template>
+    </p>
+
+    <!-- Warum die Session steht, sonst nur im Tooltip der Statusmarke -->
+    <p v-if="s.note" class="mt-2 flex gap-2 text-[13px] text-ink-2">
+      <Hourglass :size="14" :stroke-width="2" class="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
+      <span class="line-clamp-2 [overflow-wrap:anywhere]">{{ s.note }}</span>
     </p>
 
     <EmptySession v-if="fresh" :vscode="s.entrypoint === 'claude-vscode'" />
@@ -211,7 +217,7 @@ const tool = computed(() => toolKind(action.value.tool))
            herdr-Tabs heißen oft gleich („claude“); der Session-Name aus Claude Code ist eindeutig. -->
       <span
         v-if="s.herdr?.tab && s.name && s.nameGiven && s.name !== s.herdr.tab"
-        class="max-w-[16ch] min-w-0 truncate rounded-lg border border-line px-2 py-[5px] font-mono text-[12px] text-ink-2"
+        class="max-w-[16ch] min-w-0 shrink-[100] truncate rounded-lg border border-line px-2 py-[5px] font-mono text-[12px] text-ink-2"
         :title="`Session-Name in Claude Code: ${s.name}`"
       >{{ s.name }}</span>
       <div v-if="s.live" class="ml-auto flex shrink-0 items-center gap-2">

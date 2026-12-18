@@ -11,6 +11,7 @@
     "app:dev": "tauri dev",
     "app:build": "tauri build",
     "typecheck": "vue-tsc --noEmit",
+    "test:unit": "vitest run",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml && python tui/test_agentdashboard.py"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
     "tailwindcss": "^4.3.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.14",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.3.3"
   }
 }

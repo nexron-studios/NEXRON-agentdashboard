@@ -627,7 +627,14 @@ fn navigator_target(state: &AppState, machine: Option<&str>, pane_id: Option<&st
     let profile = machine.filter(|m| *m != LOCAL_MACHINE).map(str::to_string);
     let local = herdr::local_navigator().ok_or("herdr läuft auf diesem Rechner nicht")?;
     let mut endpoints = vec![(None, local)];
-    endpoints.extend(state.remotes().iter().map(|r| (Some(r.id.clone()), r.view().navigator)));
+    for r in state.remotes() {
+        let view = r.view();
+        // Its rows are not known yet; counting them as none would send the keys to the wrong row
+        if view.connecting {
+            return Err(format!("{} verbindet noch, gleich noch einmal versuchen", r.label));
+        }
+        endpoints.push((Some(r.id.clone()), view.navigator));
+    }
     let mut offset = 0;
     let mut row = None;
     for (id, nav) in &endpoints {

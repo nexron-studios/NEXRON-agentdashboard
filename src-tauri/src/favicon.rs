@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 
 const MAX_BYTES: &str = "200000";
 const REQUEST_TIMEOUT_SECS: &str = "5";
+const MAX_REDIRECTS: usize = 3;
 /// Eine Seite ohne `/favicon.ico` wird erst nach einer Woche wieder gefragt.
 const MISSING_RETRY: Duration = Duration::from_secs(7 * 24 * 3600);
 const DOMAIN_MAX_LEN: usize = 253;
@@ -68,18 +69,34 @@ fn fetched(succeeded: bool, exit_code: Option<i32>, body: Vec<u8>) -> Fetched {
     }
 }
 
+/// The address a redirect points to, if it stays on a public https host. curl does not follow
+/// redirects itself: a page could otherwise send the request to a host in the own network.
+fn redirect_target(location: &str) -> Option<&str> {
+    let host = location.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
+    (is_public_domain(host) && !location.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(location)
+}
+
 fn fetch(domain: &str) -> Fetched {
-    let url = format!("https://{domain}/favicon.ico");
-    let mut cmd = Command::new("curl");
-    crate::sessions::hide_console(&mut cmd);
-    let out = cmd
-        .args(["-sfL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "3"])
-        .args(["--max-time", REQUEST_TIMEOUT_SECS, "--max-filesize", MAX_BYTES, &url])
-        .output();
-    match out {
-        Ok(out) => fetched(out.status.success(), out.status.code(), out.stdout),
-        Err(_) => Fetched::Unreachable,
+    let mut url = format!("https://{domain}/favicon.ico");
+    for _ in 0..=MAX_REDIRECTS {
+        let mut cmd = Command::new("curl");
+        crate::sessions::hide_console(&mut cmd);
+        // The body goes to stdout, the redirect address (empty without one) to stderr
+        let out = cmd
+            .args(["-sf", "--proto", "=https", "-w", "%{stderr}%{redirect_url}"])
+            .args(["--max-time", REQUEST_TIMEOUT_SECS, "--max-filesize", MAX_BYTES, &url])
+            .output();
+        let Ok(out) = out else { return Fetched::Unreachable };
+        let location = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if location.is_empty() {
+            return fetched(out.status.success(), out.status.code(), out.stdout);
+        }
+        match redirect_target(&location) {
+            Some(next) => url = next.to_string(),
+            None => return Fetched::Answered(Vec::new()),
+        }
     }
+    Fetched::Answered(Vec::new())
 }
 
 /// Erkennt das Bildformat an den ersten Bytes; manche Server liefern statt 404 eine HTML-Seite.
@@ -132,6 +149,14 @@ mod tests {
         // 6: host not resolved, 28: timeout
         assert!(matches!(fetched(false, Some(6), Vec::new()), Fetched::Unreachable));
         assert!(matches!(fetched(false, Some(28), Vec::new()), Fetched::Unreachable));
+    }
+
+    #[test]
+    fn follows_redirects_only_to_public_https_hosts() {
+        assert_eq!(redirect_target("https://www.github.com/favicon.ico"), Some("https://www.github.com/favicon.ico"));
+        for bad in ["http://github.com/favicon.ico", "https://192.168.1.1/favicon.ico", "https://router.local/x", "https://localhost/x", "https://a.com/x y", "/favicon.png"] {
+            assert_eq!(redirect_target(bad), None, "{bad}");
+        }
     }
 
     #[test]

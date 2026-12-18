@@ -12,4 +12,11 @@ const enableMotionOnceVisible = () => {
 enableMotionOnceVisible()
 document.addEventListener('visibilitychange', enableMotionOnceVisible)
 
+const followVisibility = () => {
+  if (document.visibilityState === 'hidden') document.documentElement.dataset.hidden = 'on'
+  else delete document.documentElement.dataset.hidden
+}
+followVisibility()
+document.addEventListener('visibilitychange', followVisibility)
+
 createApp(App).mount('#app')

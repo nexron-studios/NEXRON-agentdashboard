@@ -13,7 +13,8 @@
  *   – Inhalt     ink, ink-2  was gesagt und getan wird: Anfragen, Claudes Text, Tool-Ziele, Subagent-Aufgaben
  *   – Meta       ink-3       Zeiten, Zähler, Modell, Beschriftungen, Abschnitts-Icons
  *   – Marke      brand     nur Logo und Clawd
- *   – Daten      series-*  nur in Diagrammen und für Konto-Punkte; series-1 auch für Fokus
+ *   – Daten      series-*  nur in Diagrammen; series-1 auch für Fokus
+ *   – Konto      account-* nur der Punkt bzw. das Icon eines Claude-Accounts, helle Töne ohne Statusbedeutung
  *
  * Kühle Töne für Aktivität, damit sie nie wie Status oder Alarm aussehen. Alle Töne halten auf
  * surface mindestens 4,5:1 Kontrast.
@@ -47,6 +48,11 @@
   --color-series-3: #199e70;
   --color-series-4: #c98500;
   --color-series-7: #9085e9;
+
+  --color-account-1: #a3c644;
+  --color-account-2: #d1b37a;
+  --color-account-3: #8fa3b8;
+  --color-account-4: #c3c2b7;
 
   --font-sans: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --font-display: 'Segoe UI Variable Display', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
@@ -540,4 +546,12 @@ h3 {
   svg * {
     transition-duration: 0s !important;
   }
+}
+
+/* Nobody sees a hidden or minimised window: its loops (live dot, shimmer, spinner) stand still.
+   `data-hidden` follows the page visibility, see main.ts. */
+:root[data-hidden] *,
+:root[data-hidden] *::before,
+:root[data-hidden] *::after {
+  animation-play-state: paused !important;
 }

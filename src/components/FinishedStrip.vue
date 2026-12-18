@@ -31,7 +31,7 @@ const name = (s: SessionRow) => s.herdr?.tab || s.name || projectName(s.cwd)
       :class="i === 0 ? 'border-good/40 bg-good/10 hover:bg-good/15' : 'border-line bg-surface hover:bg-surface-2'"
       :title="`${headline(s).text}\nFertig geworden ${date(s.finishedAt)} (${ago(s.finishedAt, now)})`"
     >
-      <span class="num grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold" :class="i === 0 ? 'bg-good text-app' : 'bg-surface-3 text-ink-2'">
+      <span class="num grid h-5 w-5 shrink-0 place-items-center rounded-full text-[12px] font-bold" :class="i === 0 ? 'bg-good text-app' : 'bg-surface-3 text-ink-2'">
         {{ i + 1 }}
       </span>
       <span class="max-w-[12ch] shrink-0 truncate font-semibold" :class="i === 0 ? 'text-ink' : 'text-ink-2'">{{ name(s) }}</span>

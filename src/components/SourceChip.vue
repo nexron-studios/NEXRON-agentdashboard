@@ -44,7 +44,7 @@ const open = async () => {
       </p>
       <p v-if="source.title" class="mt-1.5 line-clamp-2 font-medium text-ink">{{ source.title }}</p>
       <p v-if="source.description" class="mt-1 line-clamp-4 leading-snug text-ink-2">{{ source.description }}</p>
-      <p class="mt-1.5 truncate font-mono text-[11.5px] text-ink-3">{{ source.url }}</p>
+      <p class="mt-1.5 truncate font-mono text-[12px] text-ink-3">{{ source.url }}</p>
       <p v-if="error" class="mt-1.5 text-[12px] text-critical">{{ error }}</p>
     </HoverCardContent>
   </HoverCardRoot>

@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -32,7 +32,15 @@ const RECONNECT_DELAY: Duration = Duration::from_secs(10);
 const OUT_OF_SYNC: &str = "Spiegel aus dem Takt";
 /// Höchstens so viele Bytes Transkript pro Takt, damit ein frischer Spiegel die Karten nicht blockiert
 const BUDGET_BYTES: u64 = 4_000_000;
-const RECENT_LIMIT: usize = 60;
+/// More than the 40 the list shows: transcripts of SDK sessions are among them and get no row
+const RECENT_LIMIT: usize = 150;
+/// Frames come every 2 s. Without one for this long the script on the machine hangs (ssh's own
+/// keepalive still answers then), and the cards would show the last state for hours.
+const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+const WATCHDOG_TICK: Duration = Duration::from_secs(1);
+const STALLED: &str = "Machine antwortet nicht mehr";
+/// A single command on the machine (herdr, the want file); ssh connects within 5 s
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 const TAILS_PER_PASS: usize = 8;
 
 /// Was die Übersicht von einer Machine braucht; der Sync-Thread schreibt es nach jedem Takt neu.
@@ -65,6 +73,7 @@ pub struct Remote {
     dir: PathBuf,
     view: Mutex<View>,
     stop: AtomicBool,
+    last_frame: Mutex<Instant>,
     /// Session der offenen Detailansicht und wann `WANT_FILE` zuletzt geschrieben wurde
     want: Mutex<Option<(String, Instant)>>,
 }
@@ -156,6 +165,7 @@ impl Remote {
             dir,
             view: Mutex::new(View { connecting: true, ..Default::default() }),
             stop: AtomicBool::new(false),
+            last_frame: Mutex::new(Instant::now()),
             want: Mutex::new(None),
         });
         let worker = remote.clone();
@@ -253,12 +263,35 @@ impl Remote {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("ssh ließ sich nicht starten: {e}"))?;
-        let result = self.read_frames(&mut child);
+        let stdout = child.stdout.take().ok_or("kein stdout")?;
+        *self.last_frame.lock().unwrap() = Instant::now();
+        let child = Mutex::new(child);
+        let (done, stalled) = (AtomicBool::new(false), AtomicBool::new(false));
+        let result = std::thread::scope(|scope| {
+            // Reading blocks until the next frame; only killing ssh from outside ends a stalled one
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    std::thread::sleep(WATCHDOG_TICK);
+                    if self.last_frame.lock().unwrap().elapsed() > FRAME_TIMEOUT {
+                        stalled.store(true, Ordering::Relaxed);
+                        let _ = child.lock().unwrap().kill();
+                        return;
+                    }
+                }
+            });
+            let result = self.read_frames(stdout);
+            done.store(true, Ordering::Relaxed);
+            result
+        });
+        let mut child = child.into_inner().unwrap();
         let _ = child.kill();
         let status = child.wait().ok();
         let mut stderr = String::new();
         if let Some(mut e) = child.stderr.take() {
             let _ = e.read_to_string(&mut stderr);
+        }
+        if stalled.load(Ordering::Relaxed) {
+            return Err(STALLED.into());
         }
         match result {
             Err(e) => Err(e),
@@ -267,8 +300,8 @@ impl Remote {
         }
     }
 
-    fn read_frames(&self, child: &mut Child) -> Result<(), String> {
-        let mut out = BufReader::new(child.stdout.take().ok_or("kein stdout")?);
+    fn read_frames(&self, stdout: ChildStdout) -> Result<(), String> {
+        let mut out = BufReader::new(stdout);
         let mut header = String::new();
         while !self.stop.load(Ordering::Relaxed) {
             header.clear();
@@ -283,6 +316,7 @@ impl Remote {
             out.read_exact(&mut buf).map_err(|e| e.to_string())?;
             let frame: Frame = serde_json::from_slice(&buf).map_err(|e| format!("Antwort nicht lesbar: {e}"))?;
             self.apply(frame)?;
+            *self.last_frame.lock().unwrap() = Instant::now();
         }
         Ok(())
     }
@@ -437,8 +471,9 @@ fn sync_command(offsets: &HashMap<String, u64>) -> String {
 }
 
 fn run_ps(target: &str, script: &str) -> Option<String> {
-    let out = ssh(target).arg(powershell_command(script)).stdin(Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let mut cmd = ssh(target);
+    cmd.arg(powershell_command(script));
+    crate::sessions::stdout_within(cmd, COMMAND_TIMEOUT)
 }
 
 /// Die letzte aussagekräftige Zeile von ssh, ohne den Hinweis auf fehlenden Post-Quanten-Schlüsseltausch

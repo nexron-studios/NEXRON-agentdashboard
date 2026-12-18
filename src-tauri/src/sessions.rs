@@ -7,8 +7,14 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::SystemTime;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+/// herdr and the other helpers answer in milliseconds. One that hangs would hold the lock the 2 s
+/// poll waits on, and every card would freeze.
+const QUIET_TIMEOUT: Duration = Duration::from_secs(10);
+const WAIT_TICK: Duration = Duration::from_millis(5);
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -308,8 +314,32 @@ pub fn hide_console(cmd: &mut Command) -> &mut Command {
 pub fn run_quiet(program: &Path, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new(program);
     hide_console(cmd.args(args));
-    let out = cmd.output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    stdout_within(cmd, QUIET_TIMEOUT)
+}
+
+/// stdout of a command that succeeds within `limit`; it is killed when it takes longer.
+pub fn stdout_within(mut cmd: Command, limit: Duration) -> Option<String> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    // Read on a thread: a child that fills the pipe would otherwise never exit
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        stdout.read_to_end(&mut out).map(|_| out)
+    });
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(WAIT_TICK),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let out = reader.join().ok()?.ok()?;
+    status?.success().then(|| String::from_utf8_lossy(&out).into_owned())
 }
 
 #[cfg(all(test, not(windows)))]
@@ -324,6 +354,19 @@ mod tests {
             .output()
             .unwrap();
         String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[test]
+    fn a_hanging_command_is_killed_at_the_limit() {
+        let mut sleeper = Command::new("sleep");
+        sleeper.arg("30");
+        let started = Instant::now();
+        assert_eq!(stdout_within(sleeper, Duration::from_millis(200)), None);
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        let mut echo = Command::new("echo");
+        echo.arg("ok");
+        assert_eq!(stdout_within(echo, Duration::from_secs(5)).as_deref(), Some("ok\n"));
     }
 
     #[test]

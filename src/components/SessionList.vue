@@ -71,7 +71,7 @@ const groups = computed(() => {
         </h2>
         <MachineSwitch v-if="hasMachines" @select="emit('machine', $event)" />
         <span v-if="herdrNotice" class="flex items-center gap-1.5 text-[13px] text-ink-2" :title="herdrNotice">
-          <TriangleAlert :size="14" class="shrink-0 text-critical" /> herdr ist nicht mitgewechselt
+          <TriangleAlert :size="14" class="shrink-0 text-critical" /> herdr ist nicht mitgewechselt: {{ herdrNotice }}
         </span>
         <span v-if="live.length" class="ml-auto flex items-center gap-1.5 text-[12px] font-semibold tracking-wide text-ink-3 uppercase">
           <CircleCheck :size="14" :stroke-width="2.25" class="text-good" /> Fertig · neueste zuerst

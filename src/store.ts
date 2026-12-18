@@ -22,7 +22,8 @@ export const herdrNotice = ref('')
 /** Sessions liegen auf einem anderen Rechner: Ordner und Fenster gibt es hier nicht */
 export const isRemote = computed(() => !!machine.value && !machine.value.local)
 
-const ACCOUNT_COLORS = ['var(--color-series-1)', 'var(--color-series-7)', 'var(--color-ink-2)', 'var(--color-series-3)']
+// Own tokens: the series colours double as "liest" and "ändert" on the cards
+const ACCOUNT_COLORS = ['var(--color-account-1)', 'var(--color-account-2)', 'var(--color-account-3)', 'var(--color-account-4)']
 
 export function accountInfo(label: string) {
   const i = profiles.value.findIndex((p) => p.label === label)

@@ -94,6 +94,8 @@ function Get-Live($dirs) {
       $raw = [IO.File]::ReadAllText($f.FullName)
       $s = $raw | ConvertFrom-Json
       if (-not $s.sessionId -or -not $s.pid) { continue }
+      # Sessions another program runs through the SDK get no card, so they need no mirror either
+      if ($s.entrypoint -like 'sdk-*') { continue }
       $proc = Get-Process -Id $s.pid
       if (-not $proc) { continue }
       # Same PID, other process: the start time differs by more than a second (FILETIME ticks)
@@ -146,6 +148,10 @@ function Invoke-Pass {
   if ($wanted -and -not ($full | Where-Object { $_.id -eq $wanted })) {
     $full += @($script:recent | Where-Object { $_.id -eq $wanted } | Select-Object -First 1)
   }
+  # The dashboard deletes a mirror nobody needs any more. Forget its offset too, or a session that
+  # is asked for again later would count as already sent and its detail view stayed empty.
+  $fullIds = @($full | ForEach-Object { $_.id })
+  foreach ($id in @($sent.Keys)) { if ($fullIds -notcontains $id) { $sent.Remove($id) } }
   $budget = [long]$cfg.budget
   foreach ($c in $full) {
     if ($budget -le 0) { break }

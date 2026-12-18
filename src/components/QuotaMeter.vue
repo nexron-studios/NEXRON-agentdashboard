@@ -48,7 +48,7 @@ const tooltip = (a: AccountQuota) =>
   <div
     v-for="a in accounts"
     :key="a.label"
-    class="grid grid-cols-[repeat(4,auto)] @max-header:grid-cols-[repeat(3,auto)] items-center gap-x-2 gap-y-1 whitespace-nowrap text-[11px]"
+    class="grid grid-cols-[repeat(4,auto)] @max-header:grid-cols-[repeat(3,auto)] items-center gap-x-2 gap-y-1 whitespace-nowrap text-[12px]"
     :class="{ 'opacity-60': a.error }"
     :title="tooltip(a)"
   >

@@ -30,6 +30,8 @@ export interface SessionRow {
   /** Warum die Session steht (Meldung zum Nutzungslimit), sonst leer */
   note: string
   name: string
+  /** Vom Nutzer vergebener Name (`--name`, `/rename`), nicht Claudes eigener Titel */
+  nameGiven: boolean
   pid: number | null
   entrypoint: string
   account: string

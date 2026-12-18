@@ -30,6 +30,9 @@ pub struct LiveSession {
     pub entrypoint: Option<String>,
     pub started_at: Option<i64>,
     pub name: Option<String>,
+    /// `user` for a name given with `--name` or `/rename`, `auto` for the title Claude Code picks itself
+    #[serde(skip_serializing)]
+    pub name_source: Option<String>,
     pub status: Option<String>,
     /// Wann `status` zuletzt gewechselt hat (ms); bei „idle“ also, wann Claude fertig wurde
     pub status_updated_at: Option<i64>,

@@ -60,6 +60,8 @@ struct SessionRow {
     /// Warum die Session steht (Meldung zum Nutzungslimit), sonst leer
     note: String,
     name: String,
+    /// The name is one the user gave. Claude Code's own title already stands on the card as "Gestartet als".
+    name_given: bool,
     pid: Option<u32>,
     entrypoint: String,
     account: String,
@@ -314,6 +316,7 @@ fn row(stats: &Stats, session_id: String, account: String, live: Option<&LiveSes
         status: status(live, herdr.as_ref(), stats),
         note: live.and_then(|l| l.note.clone()).unwrap_or_default(),
         name: live.and_then(|l| l.name.clone()).unwrap_or_default(),
+        name_given: live.is_some_and(|l| l.name_source.as_deref() != Some("auto")),
         pid: live.map(|l| l.pid),
         entrypoint: live.and_then(|l| l.entrypoint.clone()).unwrap_or_default(),
         account,

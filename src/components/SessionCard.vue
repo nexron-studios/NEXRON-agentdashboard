@@ -210,8 +210,8 @@ const tool = computed(() => toolKind(action.value.tool))
       <!-- Unten statt in der Kopfzeile: Dort ist neben Tab und Status zu wenig Platz.
            herdr-Tabs heißen oft gleich („claude“); der Session-Name aus Claude Code ist eindeutig. -->
       <span
-        v-if="s.herdr?.tab && s.name && s.name !== s.herdr.tab"
-        class="shrink-0 rounded-lg border border-line px-2 py-[5px] font-mono text-[12px] text-ink-2"
+        v-if="s.herdr?.tab && s.name && s.nameGiven && s.name !== s.herdr.tab"
+        class="max-w-[16ch] min-w-0 truncate rounded-lg border border-line px-2 py-[5px] font-mono text-[12px] text-ink-2"
         :title="`Session-Name in Claude Code: ${s.name}`"
       >{{ s.name }}</span>
       <div v-if="s.live" class="ml-auto flex shrink-0 items-center gap-2">

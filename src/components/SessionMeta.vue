@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Code, LayoutPanelTop, Monitor, SquareTerminal, UserRound } from 'lucide-vue-next'
+import { ChevronRight, Code, LayoutPanelTop, Monitor, SquareTerminal, UserRound } from 'lucide-vue-next'
 import type { HerdrPlace } from '../api'
 import { accountInfo, isRemote, machine } from '../store'
 
@@ -18,7 +18,7 @@ const lg = computed(() => props.size === 'lg')
       :title="`herdr: Workspace „${herdr.workspace}“, Tab „${herdr.tab}“`"
     >
       <LayoutPanelTop :size="lg ? 16 : 14" :stroke-width="2" class="text-ink-3" />
-      <span v-if="herdr.workspace" class="font-medium text-ink-2">{{ herdr.workspace }} ›</span>
+      <span v-if="herdr.workspace" class="flex items-center gap-1 font-medium text-ink-2">{{ herdr.workspace }} <ChevronRight :size="14" :stroke-width="2" class="text-ink-3" aria-hidden="true" /></span>
       {{ herdr.tab }}
     </span>
     <span

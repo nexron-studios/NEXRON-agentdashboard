@@ -111,6 +111,12 @@ pub struct Stats {
     pub cwd: String,
     pub git_branch: String,
     pub version: String,
+    /// How the session was started: `cli`, `claude-vscode`, `sdk-cli` …
+    #[serde(skip)]
+    pub entrypoint: String,
+    /// When the current request came in; the card lists only the subagents started since then
+    #[serde(skip)]
+    pub task_started: i64,
     pub permission_mode: String,
     pub prompts: u32,
     pub turns: u32,
@@ -242,6 +248,7 @@ impl Transcript {
         set_if_present(&mut s.cwd, &v["cwd"]);
         set_if_present(&mut s.git_branch, &v["gitBranch"]);
         set_if_present(&mut s.version, &v["version"]);
+        set_if_present(&mut s.entrypoint, &v["entrypoint"]);
 
         match v["type"].as_str().unwrap_or("") {
             "ai-title" => set_if_present(&mut s.title, &v["aiTitle"]),
@@ -445,8 +452,14 @@ impl Transcript {
         if v["isMeta"].as_bool() == Some(true) || text.is_empty() || text.starts_with('<') {
             return; // Slash-Befehle, System-Hinweise, eingefügte Kontexte
         }
+        // After a compaction Claude Code writes its summary as a user message ("This session is
+        // being continued …"); nobody typed it.
+        if v["isCompactSummary"].as_bool() == Some(true) {
+            return;
+        }
         let s = &mut self.stats;
         s.prompts += 1;
+        s.task_started = t;
         let full = cut(text.trim(), PROMPT_CHARS);
         if s.first_prompt.is_empty() {
             s.first_prompt = full.clone();
@@ -698,6 +711,19 @@ mod tests {
     }
 
     #[test]
+    fn compact_summary_is_no_prompt() {
+        let mut t = Transcript::default();
+        t.ingest(&lines(&[
+            json!({"type": "user", "timestamp": "2026-12-17T18:00:00Z", "entrypoint": "sdk-cli", "message": {"content": "bau mir bitte die neue Kostenseite"}}),
+            json!({"type": "user", "timestamp": "2026-12-17T18:54:47Z", "isCompactSummary": true, "isVisibleInTranscriptOnly": true,
+                "message": {"content": "This session is being continued from a previous conversation that ran out of context."}}),
+        ]));
+        assert_eq!((t.stats.prompts, t.stats.current_task.as_str()), (1, "Bau mir bitte die neue Kostenseite"));
+        assert_eq!(t.stats.task_started, parse_time("2026-12-17T18:00:00Z").unwrap());
+        assert_eq!(t.stats.entrypoint, "sdk-cli");
+    }
+
+    #[test]
     fn message_from_a_peer_agent_is_no_prompt() {
         let mut t = Transcript::default();
         t.ingest(&lines(&[json!({"isSidechain": false, "type": "attachment", "timestamp": "2026-11-15T15:53:39Z",
@@ -744,7 +770,7 @@ mod tests {
 
     #[test]
     fn refresh_reads_only_appended_lines() {
-        let dir = std::env::temp_dir().join(format!("agentdashboard-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("agentdashboard-test-transcript-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.jsonl");
         fs::write(&path, b"{\"type\":\"ai-title\",\"aiTitle\":\"Eins\"}\n{\"type\":\"last-pro").unwrap();

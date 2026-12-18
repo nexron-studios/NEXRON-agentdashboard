@@ -155,7 +155,9 @@ fn unix_now() -> u64 {
 }
 
 fn store_path() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_DATA_HOME"))?;
+    // macOS sets neither variable; without the fallback every app start asked Haiku for all titles again
+    let mac = || std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")).map(|home| PathBuf::from(home).join("Library/Application Support").into_os_string());
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_DATA_HOME")).or_else(mac)?;
     Some(PathBuf::from(base).join("com.nexron.agentdashboard").join("topics.json"))
 }
 

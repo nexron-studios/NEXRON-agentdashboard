@@ -36,9 +36,9 @@ onBeforeUnmount(disarm)
 
 <template>
   <button
-    class="press relative z-10 flex shrink-0 items-center gap-1 rounded-md border px-1.5 text-[12px] leading-4 font-semibold"
+    class="press relative z-10 flex shrink-0 items-center gap-1 rounded-md border px-1.5 text-[12px] leading-4 font-semibold before:absolute before:-inset-1.5"
     :class="
-      armed
+      armed || failed
         ? 'border-critical bg-critical text-app'
         : 'border-critical/40 bg-critical/10 text-critical hover:border-critical/70 hover:bg-critical/20'
     "
@@ -46,6 +46,6 @@ onBeforeUnmount(disarm)
     @click.stop="handleClick"
   >
     <Square :size="10" :stroke-width="3" class="fill-current" aria-hidden="true" />
-    {{ armed ? 'Wirklich?' : 'Stopp' }}
+    {{ armed ? 'Wirklich?' : failed ? 'Fehlgeschlagen' : 'Stopp' }}
   </button>
 </template>

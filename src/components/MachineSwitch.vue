@@ -27,12 +27,11 @@ const hint = (m: MachineSummary, i: number) => {
 </script>
 
 <template>
-  <div role="tablist" aria-label="Rechner" class="flex items-center gap-0.5 rounded-xl border border-line bg-surface p-1">
+  <div role="group" aria-label="Rechner" class="flex items-center gap-0.5 rounded-xl border border-line bg-surface p-1">
     <button
       v-for="(m, i) in machines"
       :key="m.id"
-      role="tab"
-      :aria-selected="m.id === machine?.id"
+      :aria-pressed="m.id === machine?.id"
       class="press flex items-center gap-2 rounded-lg px-3 py-1 text-[14px] font-medium whitespace-nowrap transition-colors duration-150"
       :class="m.id === machine?.id ? 'bg-surface-3 text-ink shadow-sm shadow-black/30' : 'text-ink-3 hover:bg-surface-2 hover:text-ink-2'"
       :title="hint(m, i)"

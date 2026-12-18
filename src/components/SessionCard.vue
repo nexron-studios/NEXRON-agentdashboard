@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Bot, CircleCheck, CircleX, Code, LayoutPanelTop, MessageSquareText, SquareTerminal, UserRound } from 'lucide-vue-next'
+import { Bot, ChevronRight, CircleCheck, CircleX, Code, LayoutPanelTop, MessageSquareText, SquareTerminal, UserRound } from 'lucide-vue-next'
 import type { SessionRow } from '../api'
 import { ago, awaitsYou, clock, date, duration, headline, modelName, needsApproval, PENDING_TITLE, plainPrompt, tokens } from '../format'
 import EmptySession from './EmptySession.vue'
@@ -84,7 +84,7 @@ const tool = computed(() => toolKind(action.value.tool))
           <component :is="s.herdr ? LayoutPanelTop : SquareTerminal" :size="15" :stroke-width="2" class="shrink-0 text-ink-3" />
           <!-- Der Workspace ist meist überall gleich und weicht zuerst, der Tab-Name bleibt lesbar -->
           <span v-if="s.herdr?.workspace" class="min-w-0 shrink-[100] truncate text-ink-3">{{ s.herdr.workspace }}</span>
-          <span v-if="s.herdr?.workspace" class="shrink-0 text-ink-3" aria-hidden="true">›</span>
+          <ChevronRight v-if="s.herdr?.workspace" :size="14" :stroke-width="2" class="shrink-0 text-ink-3" aria-hidden="true" />
           <span class="truncate font-semibold text-ink">{{ s.herdr?.tab || s.name || 'Session' }}</span>
         </span>
         <span v-if="s.account" class="flex min-w-0 shrink-[100] items-center gap-1 text-[13px] text-ink-3" :title="acc.email ? `Claude-Account: ${acc.email}` : 'Claude-Profil'">
@@ -99,7 +99,7 @@ const tool = computed(() => toolKind(action.value.tool))
 
     <!-- Jeder Textbereich hat eine feste Zeilenzahl: Ändert sich der Text, bleibt die Karte gleich hoch. -->
     <h3 class="mt-4 text-[17px] leading-snug font-semibold tracking-tight" :class="{ 'text-ink-3': fresh || head.pending }">
-      <button class="card-link block w-full truncate text-left" :title="fresh || head.pending ? undefined : head.text" @click="emit('open')">
+      <button class="card-link block w-full truncate text-left" :title="fresh || head.pending ? '' : head.text" @click="emit('open')">
         {{ fresh ? 'Neue Session' : head.pending ? PENDING_TITLE : head.text }}
       </button>
     </h3>
@@ -137,7 +137,7 @@ const tool = computed(() => toolKind(action.value.tool))
       </span>
       <span class="num shrink-0">{{ tokens(s.context.tokens) }}</span>
     </div>
-    <p v-if="!fresh" class="mt-1 truncate text-[13px] text-ink-3" :title="origin?.tip">
+    <p v-if="!fresh" class="mt-1 truncate text-[13px] text-ink-3" :title="origin?.tip ?? ''">
       <template v-if="origin"><span class="font-medium text-ink-2">{{ origin.label }}</span> {{ origin.text }}</template>
       <template v-else>&nbsp;</template>
     </p>
@@ -147,7 +147,7 @@ const tool = computed(() => toolKind(action.value.tool))
     <div v-else class="mt-4 space-y-2.5 border-t border-line pt-4">
       <div class="flex gap-2.5 text-[14px]">
         <MessageSquareText :size="16" :stroke-width="1.75" class="mt-0.5 shrink-0 text-ink-3" :class="{ invisible: !showLast }" />
-        <p class="line-clamp-2 h-[2lh] [overflow-wrap:anywhere] text-ink" :title="showLast ? s.lastPrompt : undefined">
+        <p class="line-clamp-2 h-[2lh] [overflow-wrap:anywhere] text-ink" :title="showLast ? s.lastPrompt : ''">
           {{ showLast ? plainPrompt(s.lastPrompt) : '' }}
         </p>
       </div>

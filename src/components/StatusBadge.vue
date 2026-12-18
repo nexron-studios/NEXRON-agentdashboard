@@ -49,7 +49,7 @@ const tooltip = computed(() => {
   <span
     class="inline-flex shrink-0 items-center gap-1.5 rounded-full border font-semibold whitespace-nowrap"
     :class="[state.bg, state.text, size === 'sm' ? 'px-2 py-0.5 text-[12px]' : 'px-2.5 py-1 text-[13px]']"
-    :title="note || tooltip"
+    :title="note || tooltip || ''"
   >
     <!-- Neuer Status: Icon ploppt einmal auf, damit der Wechsel auffällt -->
     <span :key="state.label" class="pop-in relative inline-flex" :class="{ attention: state === STATES.blocked }">

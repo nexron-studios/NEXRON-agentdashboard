@@ -12,7 +12,12 @@ const WINDOW_LABELS: Record<string, string> = { five_hour: '5 Std', seven_day: '
 const accounts = ref<AccountQuota[]>([])
 
 const { now } = usePolling(async () => {
-  accounts.value = await fetchQuota()
+  try {
+    accounts.value = await fetchQuota()
+  } catch (e) {
+    // The last values stay; each account greys out and carries the reason in its tooltip
+    accounts.value = accounts.value.map((a) => ({ ...a, error: String(e) }))
+  }
 }, POLL_MS)
 
 const freePercent = (w: QuotaWindow) => Math.max(0, Math.round(100 - w.usedPercent))

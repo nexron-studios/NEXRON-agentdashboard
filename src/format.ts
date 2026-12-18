@@ -1,8 +1,9 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 
 export function tokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`
-  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1)}K`
+  // Thresholds sit where rounding tips over, so 999 600 reads "1.0M" and not "1000K"
+  if (n >= 999_500) return `${(n / 1_000_000).toFixed(n >= 9_950_000 ? 0 : 1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 99_950 ? 0 : 1)}K`
   return String(n)
 }
 

@@ -104,6 +104,9 @@ impl QuotaCache {
             fetched_at: 0,
             error: None,
         });
+        // A new login in the same profile brings new numbers; the name must follow them
+        quota.label = profile.label.clone();
+        quota.email = profile.email.clone();
         let mut blocked_until = None;
         match fetch(&credential) {
             Ok(windows) => {

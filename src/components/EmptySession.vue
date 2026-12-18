@@ -127,36 +127,3 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
-
-<style scoped>
-.empty {
-  container-type: size;
-  --gx: 50%;
-  --gy: 32%;
-}
-.empty-glow {
-  background: radial-gradient(circle at var(--gx) var(--gy), color-mix(in oklab, var(--color-brand) 14%, transparent), transparent 55%);
-}
-.empty-dots {
-  background-image: radial-gradient(var(--color-line-strong) 1px, transparent 1px);
-  background-size: 16px 16px;
-  mask-image: radial-gradient(ellipse at 50% 50%, transparent 55%, black 95%);
-}
-/* Wenig Platz: erst der Hinweistext weg … */
-@container (max-height: 236px) {
-  .empty-hint {
-    display: none;
-  }
-}
-/* … und noch enger: Clawd etwas kleiner, alles bleibt mittig untereinander */
-@container (max-height: 168px) {
-  .empty-body {
-    gap: 0.5rem;
-    padding-block: 0.75rem;
-  }
-  .empty-body img {
-    width: 40px;
-    height: 50px;
-  }
-}
-</style>

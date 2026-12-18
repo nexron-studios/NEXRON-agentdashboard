@@ -27,7 +27,7 @@ const name = (s: SessionRow) => s.herdr?.tab || s.name || projectName(s.cwd)
     <li
       v-for="(s, i) in done"
       :key="s.sessionId"
-      class="relative flex h-9 min-w-0 items-center gap-2 rounded-lg border pr-1 pl-2 text-[13px] transition-colors duration-150"
+      class="relative flex h-9 min-w-0 items-center gap-2 rounded-lg border pr-1 pl-2 text-[13px] transition-colors duration-150 has-[.card-link:focus-visible]:outline-2 has-[.card-link:focus-visible]:outline-offset-2 has-[.card-link:focus-visible]:outline-series-1"
       :class="i === 0 ? 'border-good/40 bg-good/10 hover:bg-good/15' : 'border-line bg-surface hover:bg-surface-2'"
       :title="`${headline(s).text}\nFertig geworden ${date(s.finishedAt)} (${ago(s.finishedAt, now)})`"
     >
@@ -51,29 +51,3 @@ const name = (s: SessionRow) => s.herdr?.tab || s.name || projectName(s.cwd)
     </li>
   </TransitionGroup>
 </template>
-
-<style scoped>
-/* Neu fertig: rutscht von links auf ① rein, die anderen rücken einen Platz weiter. Was die Leiste
-   verlässt (neue Aufgabe, freier Platz), ist sofort aus dem Raster: Ohne `display: none` hält Vue es
-   für die Dauer von `transition-colors` (150 ms) fest, dann steht ein Platz zu viel im Raster, es
-   bricht in eine neue Zeile um und alles darunter springt runter und wieder hoch. */
-.slot-leave-active {
-  display: none;
-}
-.slot-move,
-.slot-enter-active {
-  transition:
-    transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 320ms ease;
-}
-.slot-enter-from {
-  opacity: 0;
-  transform: translateX(-16px);
-}
-@media (prefers-reduced-motion: reduce) {
-  .slot-move,
-  .slot-enter-active {
-    transition: none;
-  }
-}
-</style>

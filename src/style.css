@@ -82,7 +82,6 @@ h3 {
 :focus-visible {
   outline: 2px solid var(--color-series-1);
   outline-offset: 2px;
-  border-radius: 6px;
 }
 
 ::-webkit-scrollbar {
@@ -90,7 +89,7 @@ h3 {
   height: 12px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3a3a37;
+  background: var(--color-line-strong);
   border-radius: 6px;
   border: 3px solid var(--color-app);
 }
@@ -123,8 +122,8 @@ h3 {
 /* Bewegung nur, wenn das System sie nicht reduziert; sonst nur Überblenden. */
 @media (prefers-reduced-motion: no-preference) {
   :root[data-motion] .enter {
-    animation: card-enter 300ms var(--ease-out-soft) both;
-    animation-delay: calc(min(var(--i, 0), 8) * 60ms);
+    animation: card-enter 220ms var(--ease-out-soft) both;
+    animation-delay: calc(min(var(--i, 0), 6) * 40ms);
   }
   .press {
     transition-property: scale, background-color, border-color;
@@ -141,7 +140,7 @@ h3 {
   /* Karte wird fertig oder braucht dich: ein Lichtring löst sich einmal von der Karte */
   .flash-good,
   .flash-critical {
-    animation: flash 1.4s var(--ease-out-soft);
+    animation: flash 900ms var(--ease-out-soft);
   }
   .flash-good {
     --flash: var(--color-good);
@@ -159,7 +158,7 @@ h3 {
   }
   /* Neuer Bash-Befehl: Zeile tippt sich von links ein */
   :root[data-motion] .type-in {
-    animation: type-in 420ms steps(28, end);
+    animation: type-in 300ms steps(28, end);
   }
   /* Terminal-Icon: Eingabezeichen ruckt beim Arbeiten leicht nach vorn */
   .prompt-nudge {
@@ -191,7 +190,7 @@ h3 {
     animation: ring 1.8s ease-out infinite;
   }
   .bar-grow {
-    transition: width 400ms var(--ease-out-soft);
+    transition: width 300ms var(--ease-out-soft);
   }
 
   /* Animierte Icons */
@@ -239,7 +238,7 @@ h3 {
   }
   /* „Zuletzt“: Uhr dreht beim Hover einmal zurück */
   .history-rewind {
-    transition: rotate 600ms var(--ease-out-soft);
+    transition: rotate 300ms var(--ease-out-soft);
   }
   h2:hover .history-rewind {
     rotate: -360deg;
@@ -474,5 +473,71 @@ h3 {
   .icon-out {
     scale: 1;
     filter: none;
+  }
+}
+
+/* Fertig-Leiste: Neu fertig rutscht von links auf ① rein, die anderen rücken einen Platz weiter. Was
+   die Leiste verlässt (neue Aufgabe, freier Platz), ist sofort aus dem Raster: Ohne `display: none`
+   hält Vue es für die Dauer von `transition-colors` (150 ms) fest, dann steht ein Platz zu viel im
+   Raster, es bricht in eine neue Zeile um und alles darunter springt runter und wieder hoch. */
+.slot-leave-active {
+  display: none;
+}
+.slot-move,
+.slot-enter-active {
+  transition:
+    transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 300ms ease;
+}
+.slot-enter-from {
+  opacity: 0;
+  transform: translateX(-16px);
+}
+
+/* Leere Session (EmptySession.vue) */
+.empty {
+  container-type: size;
+  --gx: 50%;
+  --gy: 32%;
+}
+.empty-glow {
+  background: radial-gradient(circle at var(--gx) var(--gy), color-mix(in oklab, var(--color-brand) 14%, transparent), transparent 55%);
+}
+.empty-dots {
+  background-image: radial-gradient(var(--color-line-strong) 1px, transparent 1px);
+  background-size: 16px 16px;
+  mask-image: radial-gradient(ellipse at 50% 50%, transparent 55%, black 95%);
+}
+/* Wenig Platz: erst der Hinweistext weg … */
+@container (max-height: 236px) {
+  .empty-hint {
+    display: none;
+  }
+}
+/* … und noch enger: Clawd etwas kleiner, alles bleibt mittig untereinander */
+@container (max-height: 168px) {
+  .empty-body {
+    gap: 0.5rem;
+    padding-block: 0.75rem;
+  }
+  .empty-body img {
+    width: 40px;
+    height: 50px;
+  }
+}
+
+/* Movement off, fades kept: transitions may only change opacity, keyframe animations end at once.
+   Covers what the blocks above do not name: skeleton pulse, tooltip and dialog zoom, chevrons. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-property: opacity !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  svg * {
+    transition-duration: 0s !important;
   }
 }

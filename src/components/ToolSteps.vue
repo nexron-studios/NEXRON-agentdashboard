@@ -93,7 +93,7 @@ const isThreadOpen = (g: Group, gi: number, ti: number) =>
           @click="toggle(g.key)"
         >
           <MessageSquareText :size="16" :stroke-width="1.75" class="shrink-0 text-ink-3" />
-          <span class="min-w-0 flex-1 truncate text-[14px]" :class="g.prompt ? 'text-ink' : 'text-ink-3'" :title="g.prompt?.label">
+          <span class="min-w-0 flex-1 truncate text-[14px]" :class="g.prompt ? 'text-ink' : 'text-ink-3'" :title="g.prompt?.label ?? ''">
             {{ g.prompt?.label ?? 'Frühere Schritte' }}
           </span>
           <span class="num shrink-0 text-[12px] text-ink-3">{{ g.toolCount }} Tools · {{ time(groupTime(g)) }}</span>

@@ -116,7 +116,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           class="ml-2 flex items-center gap-2 text-[12px] text-ink-3"
           :title="`Aktualisiert alle 2 Sekunden. Profile: ${profiles.map((p) => p.label).join(', ')}${overview?.herdrAvailable ? ' · herdr verbunden' : ''}`"
         >
-          <span class="relative h-2 w-2 rounded-full" :class="error ? 'bg-critical' : 'bg-good live-ping'" />
+          <span class="relative h-2 w-2 rounded-full" :class="error ? 'bg-critical' : overview ? 'bg-good live-ping' : 'bg-ink-3'" />
           <span class="@max-header:sr-only">{{ error ? 'Fehler' : 'Live' }}</span>
         </span>
       </div>

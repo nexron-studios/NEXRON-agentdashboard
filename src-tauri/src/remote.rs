@@ -311,6 +311,7 @@ impl Remote {
                 Some(s)
             })
             .filter(|s| !s.cwd.as_deref().is_some_and(|c| c.trim_end_matches(['\\', '/']).ends_with(crate::topics::WORK_DIR_NAME)))
+            .filter(|s| !s.entrypoint.as_deref().is_some_and(crate::sessions::is_headless))
             .collect();
 
         let mut view = self.view.lock().unwrap();

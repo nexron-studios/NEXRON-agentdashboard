@@ -26,7 +26,10 @@ pub fn data_url(cache_dir: &Path, domain: &str) -> Option<String> {
     let bytes = match cached(&file) {
         Some(bytes) => bytes,
         None => {
-            let fetched = fetch(domain).filter(|b| mime_of(b).is_some()).unwrap_or_default();
+            // Offline, DNS failure or timeout says nothing about the site: try again next time
+            // instead of remembering "no icon" for a week.
+            let Fetched::Answered(body) = fetch(domain) else { return None };
+            let fetched = Some(body).filter(|b| mime_of(b).is_some()).unwrap_or_default();
             // Auch „keins gefunden“ wird gespeichert (leere Datei), damit nicht jede Abfrage neu lädt.
             // Scheitert das Schreiben, wird beim nächsten Mal eben neu geladen.
             if let Err(e) = fs::create_dir_all(&dir).and_then(|_| fs::write(&file, &fetched)) {
@@ -48,16 +51,35 @@ fn cached(file: &Path) -> Option<Vec<u8>> {
     fs::read(file).ok()
 }
 
-fn fetch(domain: &str) -> Option<Vec<u8>> {
+enum Fetched {
+    /// The server answered: the body, empty when it has no icon at that address
+    Answered(Vec<u8>),
+    Unreachable,
+}
+
+/// curl's exit code for an HTTP status of 400 and above under `-f`
+const CURL_HTTP_ERROR: i32 = 22;
+
+fn fetched(succeeded: bool, exit_code: Option<i32>, body: Vec<u8>) -> Fetched {
+    match (succeeded, exit_code) {
+        (true, _) => Fetched::Answered(body),
+        (false, Some(CURL_HTTP_ERROR)) => Fetched::Answered(Vec::new()),
+        _ => Fetched::Unreachable,
+    }
+}
+
+fn fetch(domain: &str) -> Fetched {
     let url = format!("https://{domain}/favicon.ico");
     let mut cmd = Command::new("curl");
     crate::sessions::hide_console(&mut cmd);
     let out = cmd
         .args(["-sfL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "3"])
         .args(["--max-time", REQUEST_TIMEOUT_SECS, "--max-filesize", MAX_BYTES, &url])
-        .output()
-        .ok()?;
-    out.status.success().then_some(out.stdout)
+        .output();
+    match out {
+        Ok(out) => fetched(out.status.success(), out.status.code(), out.stdout),
+        Err(_) => Fetched::Unreachable,
+    }
 }
 
 /// Erkennt das Bildformat an den ersten Bytes; manche Server liefern statt 404 eine HTML-Seite.
@@ -101,6 +123,15 @@ mod tests {
         for bad in ["localhost", "echoride.local", "192.168.1.4", "a..b.com", "-x.com", "x.com/../etc", "EXAMPLE.com", "x.com -o /tmp/y"] {
             assert!(!is_public_domain(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn only_an_answer_from_the_server_counts_as_no_icon() {
+        assert!(matches!(fetched(true, Some(0), vec![1]), Fetched::Answered(b) if b == [1]));
+        assert!(matches!(fetched(false, Some(22), vec![1]), Fetched::Answered(b) if b.is_empty()));
+        // 6: host not resolved, 28: timeout
+        assert!(matches!(fetched(false, Some(6), Vec::new()), Fetched::Unreachable));
+        assert!(matches!(fetched(false, Some(28), Vec::new()), Fetched::Unreachable));
     }
 
     #[test]

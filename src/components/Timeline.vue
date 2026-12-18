@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Stats } from '../api'
 import { time } from '../format'
@@ -84,6 +85,7 @@ const ticks = computed(() => {
           :key="r.label"
           class="px-3 py-1.5 transition-colors duration-150"
           :class="range === i ? 'bg-surface-2 text-ink' : 'text-ink-3 hover:text-ink'"
+          :aria-pressed="range === i"
           @click="range = i"
         >
           {{ r.label }}
@@ -95,7 +97,7 @@ const ticks = computed(() => {
         Tool-Aufruf: liest, ändert, geht nach außen
       </span>
       <span class="flex items-center gap-1.5 text-ink-2"><span class="h-2.5 w-4 rounded-sm bg-ink-3" /> Subagent, Farbe wie seine Arbeit</span>
-      <span class="flex items-center gap-1.5 text-ink-2"><span class="font-bold text-critical">✕</span> Fehler</span>
+      <span class="flex items-center gap-1.5 text-ink-2"><X :size="14" :stroke-width="3" class="text-critical" aria-hidden="true" /> Fehler</span>
       <span class="num ml-auto min-h-[1.2em] truncate text-ink">{{ hover }}</span>
     </div>
 
@@ -108,7 +110,7 @@ const ticks = computed(() => {
       </g>
 
       <g v-for="(l, i) in lanes" :key="l.key">
-        <rect v-if="i % 2 === 0" :x="0" :y="AXIS_H + i * LANE_H" :width="width" :height="LANE_H" fill="#ffffff05" />
+        <rect v-if="i % 2 === 0" :x="0" :y="AXIS_H + i * LANE_H" :width="width" :height="LANE_H" class="fill-ink/[0.02]" />
         <text
           :x="4"
           :y="AXIS_H + i * LANE_H + LANE_H / 2 + 4"

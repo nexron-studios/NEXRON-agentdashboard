@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, CircleCheck, History, Radio, Search, TriangleAlert, Unplug, UserRound } from 'lucide-vue-next'
+import { ChevronDown, CircleCheck, History, Radio, Search, SearchX, TriangleAlert, Unplug, UserRound } from 'lucide-vue-next'
 import type { Overview, SessionRow } from '../api'
 import { awaitsYou, byTab, dayLabel, headline, projectName, time } from '../format'
 import { accountInfo, herdrNotice, isRemote, machine, machines } from '../store'
@@ -65,7 +65,7 @@ const groups = computed(() => {
     <section class="pb-6">
       <div class="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
         <h2 class="flex items-center gap-2.5 text-[20px] font-semibold tracking-tight">
-          <Radio :size="20" :stroke-width="2" class="radio-pulse text-ink-3" /> Laufende Sessions
+          <Radio :size="20" :stroke-width="2" class="text-ink-3" :class="{ 'radio-pulse': live.length && !error }" /> Laufende Sessions
           <!-- Mit Umschalter steht die Zahl dort, je Rechner -->
           <span v-if="!hasMachines" class="num rounded-full bg-surface-2 px-2.5 text-[14px] font-medium text-ink-2">{{ live.length }}</span>
         </h2>
@@ -85,13 +85,23 @@ const groups = computed(() => {
         </span>
         <b class="text-[16px] font-semibold">{{ offline.label }} ist nicht erreichbar</b>
         <span class="max-w-[60ch] text-[13px] text-ink-3">
-          {{ offline.error }} · Das Dashboard verbindet sich alle 10 Sekunden neu über <code class="font-mono">ssh {{ offline.host }}</code>.
+          <template v-if="offline.error">{{ offline.error }} · </template>Das Dashboard verbindet sich alle 10 Sekunden neu über <code class="font-mono">ssh {{ offline.host }}</code>.
         </span>
       </div>
-      <div v-else-if="!live.length" class="card flex flex-col items-center gap-2 px-6 py-12 text-center text-ink-2">
-        <Radio :size="28" class="text-ink-3" />
-        Gerade läuft keine Claude-Code-Session.
-        <span class="text-[13px] text-ink-3">Starte <code class="font-mono">claude</code> in einem Terminal, dann taucht sie hier auf.</span>
+      <!-- Ohne Antwort ist unbekannt, ob etwas läuft: nicht „keine Session“ behaupten -->
+      <div v-else-if="!overview" class="card flex flex-col items-center gap-3 px-6 py-12 text-center">
+        <span class="flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface-2">
+          <TriangleAlert :size="22" :stroke-width="1.75" class="text-critical" />
+        </span>
+        <b class="text-[16px] font-semibold">Sessions konnten nicht geladen werden</b>
+        <span class="max-w-[60ch] text-[13px] text-ink-3">Das Dashboard versucht es alle 2 Sekunden erneut.</span>
+      </div>
+      <div v-else-if="!live.length" class="card flex flex-col items-center gap-3 px-6 py-12 text-center">
+        <span class="flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface-2">
+          <Radio :size="22" :stroke-width="1.75" class="text-ink-3" />
+        </span>
+        <b class="text-[16px] font-semibold">Gerade läuft keine Claude-Code-Session</b>
+        <span class="max-w-[60ch] text-[13px] text-ink-3">Starte <code class="font-mono">claude</code> in einem Terminal, dann taucht sie hier auf.</span>
       </div>
       <!-- Karten bleiben in herdr-Reihenfolge; wer wann fertig wurde, zeigen die Plätze darüber
            (gleiches Spaltenraster, eine Zeile pro laufender Session) -->
@@ -146,7 +156,15 @@ const groups = computed(() => {
         <div class="h-[46px] border-t border-line" />
       </div>
       <div v-else class="card overflow-hidden">
-        <p v-if="!filtered.length" class="px-5 py-8 text-center text-ink-3">Keine Session passt zu „{{ query }}“.</p>
+        <div v-if="!filtered.length" class="flex flex-col items-center gap-3 px-6 py-10 text-center">
+          <span class="flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface-2">
+            <component :is="query ? SearchX : History" :size="22" :stroke-width="1.75" class="text-ink-3" />
+          </span>
+          <b class="text-[16px] font-semibold">{{ query ? 'Keine Session gefunden' : 'Noch keine beendete Session' }}</b>
+          <span class="max-w-[60ch] text-[13px] text-ink-3">
+            {{ query ? `Nichts passt zu „${query}“. Gesucht wird in Titel, Ordner und Anfragen.` : 'Beendete Sessions erscheinen hier, die neueste zuerst.' }}
+          </span>
+        </div>
         <template v-for="g in groups" :key="g.day">
           <div class="border-b border-line bg-surface-2/60 px-5 py-2 text-[12px] font-semibold tracking-wide text-ink-3 uppercase">
             {{ g.day }}

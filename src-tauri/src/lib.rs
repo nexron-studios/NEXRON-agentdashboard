@@ -26,6 +26,8 @@ use transcript::{AgentRun, Context, Stats, Transcript};
 const TAIL_BYTES: u64 = 300_000;
 /// So viele Subagents bekommt eine Karte höchstens (laufende zuerst); ab vier Zeilen scrollt die Liste.
 const CARD_AGENTS: usize = 20;
+/// „Zuletzt“ liest so viele Transkripte mehr, als es zeigt, damit ausgeblendete SDK-Sessions die Liste nicht kürzen.
+const HEADLESS_MARGIN: usize = 20;
 /// Profile und Logins ändern sich selten; `.claude.json` muss nicht alle 2 s gelesen werden.
 const PROFILE_TTL: Duration = Duration::from_secs(30);
 /// So viele beendete Sessions bleiben vollständig gelesen im Speicher (zuletzt geöffnete), laufende immer.
@@ -280,13 +282,30 @@ fn title_pending(stats: &Stats, topic: &str, topics: &topics::Topics, session_id
     stats.title.is_empty() && stats.prompt_log.first().is_some_and(|p| now - p.t < TITLE_WAIT_MS)
 }
 
-fn card_agents(stats: &Stats) -> Vec<AgentRun> {
-    let mut agents: Vec<AgentRun> = stats.agents.iter().rev().take(CARD_AGENTS).cloned().collect();
+/// A subagent still marked running although nothing can end it any more: the session is over, or
+/// its Claude process was restarted or resumed after the agent started. No notice will ever arrive.
+fn settle_agents(agents: &mut [AgentRun], live: Option<&LiveSession>) {
+    let since = live.map(|l| l.started_at.unwrap_or(0));
+    for a in agents.iter_mut().filter(|a| a.status == "running") {
+        if since.is_none_or(|since| a.started < since) {
+            a.status = "stopped".into();
+        }
+    }
+}
+
+/// The subagents of the current request, running ones first. Agents of earlier requests are done
+/// and belong to the detail view; on the card they read as if they were part of the task at hand
+/// (Jonas, 18.12.2026). One that still runs from an earlier request stays.
+fn card_agents(stats: &Stats, live: Option<&LiveSession>) -> Vec<AgentRun> {
+    let mut agents = stats.agents.clone();
+    settle_agents(&mut agents, live);
+    agents.retain(|a| a.status == "running" || a.started >= stats.task_started);
     agents.sort_by_key(|a| (a.status != "running", -a.started));
     agents
 }
 
 fn row(stats: &Stats, session_id: String, account: String, live: Option<&LiveSession>, herdr: Option<HerdrPlace>) -> SessionRow {
+    let agents = card_agents(stats, live);
     SessionRow {
         live: live.is_some(),
         status: status(live, herdr.as_ref(), stats),
@@ -313,9 +332,9 @@ fn row(stats: &Stats, session_id: String, account: String, live: Option<&LiveSes
         last_t: stats.last_t,
         finished_at: finished_at(stats, live),
         context: stats.context.clone(),
-        agents: card_agents(stats),
-        agents_total: stats.agents.len(),
-        agents_running: stats.agents.iter().filter(|a| a.status == "running").count(),
+        agents_total: agents.len(),
+        agents_running: agents.iter().filter(|a| a.status == "running").count(),
+        agents: agents.into_iter().take(CARD_AGENTS).collect(),
         background: background_running(stats, live),
     }
 }
@@ -392,20 +411,22 @@ fn live_row(
 }
 
 fn local_recent_rows(state: &AppState, profiles: &[Profile], live_ids: &HashSet<String>, limit: usize) -> (Vec<SessionRow>, HashSet<PathBuf>) {
-    let recent: Vec<_> = sessions::recent_transcripts(profiles, limit + live_ids.len())
-        .into_iter()
-        .filter(|r| !live_ids.contains(&r.session_id))
-        .take(limit)
-        .collect();
-    let paths = recent.iter().map(|r| r.path.clone()).collect();
-    let rows = recent
-        .into_iter()
-        .map(|r| {
-            let stats = state.tail(&r.path);
-            let topic = state.topics.cached(&r.session_id, &stats);
-            SessionRow { topic, ..row(&stats, r.session_id, r.account, None, None) }
-        })
-        .collect();
+    let candidates = sessions::recent_transcripts(profiles, limit + live_ids.len() + HEADLESS_MARGIN);
+    // Skipped transcripts stay in `paths` too: their cached tail is what tells they are headless
+    let mut paths = HashSet::new();
+    let mut rows = Vec::new();
+    for r in candidates.into_iter().filter(|r| !live_ids.contains(&r.session_id)) {
+        if rows.len() == limit {
+            break;
+        }
+        let stats = state.tail(&r.path);
+        paths.insert(r.path);
+        if sessions::is_headless(&stats.entrypoint) {
+            continue;
+        }
+        let topic = state.topics.cached(&r.session_id, &stats);
+        rows.push(SessionRow { topic, ..row(&stats, r.session_id, r.account, None, None) });
+    }
     (rows, paths)
 }
 
@@ -413,23 +434,21 @@ fn local_recent_rows(state: &AppState, profiles: &[Profile], live_ids: &HashSet<
 /// gespiegelt ist, fehlt kurz und kommt im nächsten Takt dazu.
 fn remote_recent_rows(state: &AppState, r: &remote::Remote, view: &remote::View, limit: usize) -> (Vec<SessionRow>, HashSet<PathBuf>) {
     let live: HashSet<&str> = view.live.iter().map(|l| l.session_id.as_str()).collect();
-    let recent: Vec<_> = view
-        .recent
-        .iter()
-        .filter(|x| !live.contains(x.session_id.as_str()))
-        .map(|x| (x, r.tail_path(&x.session_id)))
-        .filter(|(_, path)| path.is_file())
-        .take(limit)
-        .collect();
-    let paths = recent.iter().map(|(_, p)| p.clone()).collect();
-    let rows = recent
-        .into_iter()
-        .map(|(x, path)| {
-            let stats = state.tail(&path);
-            let topic = state.topics.cached(&x.session_id, &stats);
-            SessionRow { topic, ..row(&stats, x.session_id.clone(), x.account.clone(), None, None) }
-        })
-        .collect();
+    let mut paths = HashSet::new();
+    let mut rows = Vec::new();
+    for x in view.recent.iter().filter(|x| !live.contains(x.session_id.as_str())) {
+        let path = r.tail_path(&x.session_id);
+        if rows.len() == limit || !path.is_file() {
+            continue;
+        }
+        let stats = state.tail(&path);
+        paths.insert(path);
+        if sessions::is_headless(&stats.entrypoint) {
+            continue;
+        }
+        let topic = state.topics.cached(&x.session_id, &stats);
+        rows.push(SessionRow { topic, ..row(&stats, x.session_id.clone(), x.account.clone(), None, None) });
+    }
     (rows, paths)
 }
 
@@ -489,11 +508,16 @@ async fn session_detail(session_id: String, machine: Option<String>, state: taur
         return remote_detail(&state, &r, session_id);
     }
     let profiles = state.profiles();
-    let live = sessions::live_sessions(&profiles).into_iter().find(|s| s.session_id == session_id);
-    let herdr = live.as_ref().and_then(|l| state.herdr_places(std::slice::from_ref(l)).remove(&l.pid));
+    let all_live = sessions::live_sessions(&profiles);
+    // All live PIDs, not just this one: herdr's cache asks again for every pane whose PID is not
+    // in the set, one process per pane on each 2 s poll of the detail view.
+    let mut places = state.herdr_places(&all_live);
+    let live = all_live.into_iter().find(|s| s.session_id == session_id);
+    let herdr = live.as_ref().and_then(|l| places.remove(&l.pid));
     let found = sessions::find_transcript_any(&profiles, &session_id);
     let account = live.as_ref().map(|l| l.account.clone()).or_else(|| found.as_ref().map(|f| f.1.clone())).unwrap_or_default();
-    let stats = state.full(&session_id, || found.map(|f| f.0), Stats::clone)?;
+    let mut stats = state.full(&session_id, || found.map(|f| f.0), Stats::clone)?;
+    settle_agents(&mut stats.agents, live.as_ref());
     let status = status(live.as_ref(), herdr.as_ref(), &stats);
     let topic = state.topics.cached(&session_id, &stats);
     let title_pending = live.is_some() && title_pending(&stats, &topic, &state.topics, &session_id);
@@ -516,7 +540,8 @@ fn remote_detail(state: &AppState, r: &remote::Remote, session_id: String) -> Re
         .or_else(|| view.recent.iter().find(|x| x.session_id == session_id).map(|x| x.account.clone()))
         .unwrap_or_default();
     let path = r.full_path(&session_id);
-    let stats = state.full(&session_id, || path.is_file().then_some(path.clone()), Stats::clone)?;
+    let mut stats = state.full(&session_id, || path.is_file().then_some(path.clone()), Stats::clone)?;
+    settle_agents(&mut stats.agents, live.as_ref());
     let status = status(live.as_ref(), herdr.as_ref(), &stats);
     let topic = state.topics.cached(&session_id, &stats);
     let title_pending = live.is_some() && title_pending(&stats, &topic, &state.topics, &session_id);
@@ -810,6 +835,43 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn agent(id: &str, started: i64, status: &str) -> AgentRun {
+        AgentRun {
+            id: id.into(),
+            description: String::new(),
+            agent_type: "Explore".into(),
+            model: String::new(),
+            background: false,
+            started,
+            finished: None,
+            status: status.into(),
+        }
+    }
+
+    fn live_since(started_at: i64) -> LiveSession {
+        serde_json::from_value(serde_json::json!({"sessionId": "s", "pid": 1, "startedAt": started_at})).unwrap()
+    }
+
+    #[test]
+    fn card_lists_only_the_subagents_of_the_current_request() {
+        let stats = Stats {
+            agents: vec![agent("old-done", 100, "done"), agent("old-running", 150, "running"), agent("new-done", 250, "done"), agent("new-running", 300, "running")],
+            task_started: 200,
+            ..Default::default()
+        };
+        let ids: Vec<String> = card_agents(&stats, Some(&live_since(50))).into_iter().map(|a| a.id).collect();
+        assert_eq!(ids, ["new-running", "old-running", "new-done"]);
+    }
+
+    #[test]
+    fn a_running_subagent_of_a_gone_process_counts_as_stopped() {
+        let mut agents = vec![agent("before-restart", 100, "running"), agent("after-restart", 300, "running")];
+        settle_agents(&mut agents, Some(&live_since(200)));
+        assert_eq!((agents[0].status.as_str(), agents[1].status.as_str()), ("stopped", "running"));
+        settle_agents(&mut agents, None);
+        assert_eq!(agents[1].status, "stopped");
+    }
 
     #[test]
     fn display_factor_grows_only_above_full_hd() {

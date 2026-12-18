@@ -48,6 +48,13 @@ pub struct LiveSession {
     pub profile_dir: PathBuf,
 }
 
+/// A session another program runs through the SDK (`claude -p --input-format stream-json`), for
+/// example a chat started in NEXRON Chat from the phone. Nobody opened it in a terminal on this
+/// machine and there is no window to jump to, so it gets no card (Jonas, 18.12.2026).
+pub fn is_headless(entrypoint: &str) -> bool {
+    entrypoint.starts_with("sdk-")
+}
+
 fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default())
 }
@@ -111,6 +118,9 @@ pub fn live_sessions(profiles: &[Profile]) -> Vec<LiveSession> {
             }
             if s.cwd.as_deref().is_some_and(|c| c.trim_end_matches(['\\', '/']).ends_with(crate::topics::WORK_DIR_NAME)) {
                 continue; // eigener Titel-Aufruf (`claude -p`) des Dashboards
+            }
+            if s.entrypoint.as_deref().is_some_and(is_headless) {
+                continue;
             }
             s.account = p.label.clone();
             s.profile_dir = p.dir.clone();
@@ -326,6 +336,15 @@ mod tests {
 mod job_tests {
     use super::*;
 
+    #[test]
+    fn only_sdk_sessions_are_headless() {
+        assert!(is_headless("sdk-cli"));
+        assert!(is_headless("sdk-ts"));
+        assert!(!is_headless("cli"));
+        assert!(!is_headless("claude-vscode"));
+        assert!(!is_headless(""));
+    }
+
     fn bg_session(id: &str) -> LiveSession {
         serde_json::from_value(serde_json::json!({
             "sessionId": format!("{id}-0000-0000"), "pid": 1, "kind": "bg", "jobId": id,
@@ -336,7 +355,7 @@ mod job_tests {
 
     #[test]
     fn background_job_at_limit_reports_limit() {
-        let dir = std::env::temp_dir().join(format!("agentdashboard-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("agentdashboard-test-jobs-{}", std::process::id()));
         let job = dir.join("jobs").join("89a2c8a4");
         std::fs::create_dir_all(&job).unwrap();
         std::fs::write(job.join("state.json"), r#"{"state":"working","tempo":"blocked","detail":"You've hit your limit"}"#).unwrap();

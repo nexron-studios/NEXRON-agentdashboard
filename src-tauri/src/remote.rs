@@ -302,7 +302,7 @@ impl Remote {
             let _ = fs::write(&path, [head.as_slice(), if gap { b"\n" } else { b"" }, tail.as_slice()].concat());
         }
 
-        let live: Vec<LiveSession> = frame
+        let sent: Vec<LiveSession> = frame
             .live
             .iter()
             .filter_map(|l| {
@@ -310,6 +310,12 @@ impl Remote {
                 s.account = l.account.clone();
                 Some(s)
             })
+            .collect();
+        // The machine mirrors every live transcript, also those that get no card. Pruning one of
+        // them would put the next chunk out of sync and force a reconnect on each write.
+        let mirrored: Vec<String> = sent.iter().map(|s| s.session_id.clone()).collect();
+        let live: Vec<LiveSession> = sent
+            .into_iter()
             .filter(|s| !s.cwd.as_deref().is_some_and(|c| c.trim_end_matches(['\\', '/']).ends_with(crate::topics::WORK_DIR_NAME)))
             .filter(|s| !s.entrypoint.as_deref().is_some_and(crate::sessions::is_headless))
             .collect();
@@ -330,7 +336,7 @@ impl Remote {
         view.places = snap.map(|s| herdr::places_by_session(s, &self.id)).unwrap_or_default();
         view.navigator = snap.map(herdr::navigator).unwrap_or_default();
         view.live = live;
-        let keep_full: HashSet<String> = view.live.iter().map(|l| l.session_id.clone()).chain(self.wanted()).collect();
+        let keep_full: HashSet<String> = mirrored.into_iter().chain(self.wanted()).collect();
         let keep_tail: HashSet<String> = view.recent.iter().map(|r| r.session_id.clone()).collect();
         drop(view);
         self.prune("full", &keep_full);

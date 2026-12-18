@@ -26,8 +26,7 @@ use transcript::{AgentRun, Context, Stats, Transcript};
 const TAIL_BYTES: u64 = 300_000;
 /// So viele Subagents bekommt eine Karte höchstens (laufende zuerst); ab vier Zeilen scrollt die Liste.
 const CARD_AGENTS: usize = 20;
-/// „Zuletzt“ liest so viele Transkripte mehr, als es zeigt, damit ausgeblendete SDK-Sessions die Liste nicht kürzen.
-const HEADLESS_MARGIN: usize = 20;
+
 /// Profile und Logins ändern sich selten; `.claude.json` muss nicht alle 2 s gelesen werden.
 const PROFILE_TTL: Duration = Duration::from_secs(30);
 /// So viele beendete Sessions bleiben vollständig gelesen im Speicher (zuletzt geöffnete), laufende immer.
@@ -284,22 +283,26 @@ fn title_pending(stats: &Stats, topic: &str, topics: &topics::Topics, session_id
 
 /// A subagent still marked running although nothing can end it any more: the session is over, or
 /// its Claude process was restarted or resumed after the agent started. No notice will ever arrive.
-fn settle_agents(agents: &mut [AgentRun], live: Option<&LiveSession>) {
-    let since = live.map(|l| l.started_at.unwrap_or(0));
+/// It ended, as far as anyone can tell, when that process started or with the session's last entry.
+fn settle_agents(agents: &mut [AgentRun], live: Option<&LiveSession>, last_t: i64) {
+    let since = live.map(|l| l.oldest_started_at.or(l.started_at).unwrap_or(0));
     for a in agents.iter_mut().filter(|a| a.status == "running") {
         if since.is_none_or(|since| a.started < since) {
             a.status = "stopped".into();
+            a.finished = Some(since.unwrap_or(last_t).max(a.started));
         }
     }
 }
 
 /// The subagents of the current request, running ones first. Agents of earlier requests are done
 /// and belong to the detail view; on the card they read as if they were part of the task at hand
-/// (Jonas, 18.12.2026). One that still runs from an earlier request stays.
+/// (Jonas, 18.12.2026). One that still runs from an earlier request stays, and so does one that
+/// reported back during this request: its result is news for the task at hand.
 fn card_agents(stats: &Stats, live: Option<&LiveSession>) -> Vec<AgentRun> {
     let mut agents = stats.agents.clone();
-    settle_agents(&mut agents, live);
-    agents.retain(|a| a.status == "running" || a.started >= stats.task_started);
+    settle_agents(&mut agents, live, stats.last_t);
+    let since = stats.task_started;
+    agents.retain(|a| a.status == "running" || a.started >= since || a.finished.is_some_and(|t| t >= since));
     agents.sort_by_key(|a| (a.status != "running", -a.started));
     agents
 }
@@ -411,7 +414,8 @@ fn live_row(
 }
 
 fn local_recent_rows(state: &AppState, profiles: &[Profile], live_ids: &HashSet<String>, limit: usize) -> (Vec<SessionRow>, HashSet<PathBuf>) {
-    let candidates = sessions::recent_transcripts(profiles, limit + live_ids.len() + HEADLESS_MARGIN);
+    // All of them, newest first: only as many tails are read as it takes to fill `limit` visible rows
+    let candidates = sessions::recent_transcripts(profiles, usize::MAX);
     // Skipped transcripts stay in `paths` too: their cached tail is what tells they are headless
     let mut paths = HashSet::new();
     let mut rows = Vec::new();
@@ -517,7 +521,8 @@ async fn session_detail(session_id: String, machine: Option<String>, state: taur
     let found = sessions::find_transcript_any(&profiles, &session_id);
     let account = live.as_ref().map(|l| l.account.clone()).or_else(|| found.as_ref().map(|f| f.1.clone())).unwrap_or_default();
     let mut stats = state.full(&session_id, || found.map(|f| f.0), Stats::clone)?;
-    settle_agents(&mut stats.agents, live.as_ref());
+    let last_t = stats.last_t;
+    settle_agents(&mut stats.agents, live.as_ref(), last_t);
     let status = status(live.as_ref(), herdr.as_ref(), &stats);
     let topic = state.topics.cached(&session_id, &stats);
     let title_pending = live.is_some() && title_pending(&stats, &topic, &state.topics, &session_id);
@@ -541,7 +546,8 @@ fn remote_detail(state: &AppState, r: &remote::Remote, session_id: String) -> Re
         .unwrap_or_default();
     let path = r.full_path(&session_id);
     let mut stats = state.full(&session_id, || path.is_file().then_some(path.clone()), Stats::clone)?;
-    settle_agents(&mut stats.agents, live.as_ref());
+    let last_t = stats.last_t;
+    settle_agents(&mut stats.agents, live.as_ref(), last_t);
     let status = status(live.as_ref(), herdr.as_ref(), &stats);
     let topic = state.topics.cached(&session_id, &stats);
     let title_pending = live.is_some() && title_pending(&stats, &topic, &state.topics, &session_id);
@@ -856,21 +862,31 @@ mod tests {
     #[test]
     fn card_lists_only_the_subagents_of_the_current_request() {
         let stats = Stats {
-            agents: vec![agent("old-done", 100, "done"), agent("old-running", 150, "running"), agent("new-done", 250, "done"), agent("new-running", 300, "running")],
+            agents: vec![
+                agent("old-done", 100, "done"),
+                AgentRun { finished: Some(220), ..agent("old-reported-now", 120, "failed") },
+                agent("old-running", 150, "running"),
+                agent("new-done", 250, "done"),
+                agent("new-running", 300, "running"),
+            ],
             task_started: 200,
             ..Default::default()
         };
         let ids: Vec<String> = card_agents(&stats, Some(&live_since(50))).into_iter().map(|a| a.id).collect();
-        assert_eq!(ids, ["new-running", "old-running", "new-done"]);
+        assert_eq!(ids, ["new-running", "old-running", "new-done", "old-reported-now"]);
     }
 
     #[test]
     fn a_running_subagent_of_a_gone_process_counts_as_stopped() {
         let mut agents = vec![agent("before-restart", 100, "running"), agent("after-restart", 300, "running")];
-        settle_agents(&mut agents, Some(&live_since(200)));
-        assert_eq!((agents[0].status.as_str(), agents[1].status.as_str()), ("stopped", "running"));
-        settle_agents(&mut agents, None);
-        assert_eq!(agents[1].status, "stopped");
+        settle_agents(&mut agents, Some(&live_since(200)), 900);
+        assert_eq!((agents[0].status.as_str(), agents[0].finished, agents[1].status.as_str()), ("stopped", Some(200), "running"));
+        // The same session still open in an older terminal: its agents live on
+        let mut both = vec![agent("in-older-terminal", 100, "running")];
+        settle_agents(&mut both, Some(&LiveSession { oldest_started_at: Some(50), ..live_since(200) }), 900);
+        assert_eq!(both[0].status, "running");
+        settle_agents(&mut agents, None, 900);
+        assert_eq!((agents[1].status.as_str(), agents[1].finished), ("stopped", Some(900)));
     }
 
     #[test]

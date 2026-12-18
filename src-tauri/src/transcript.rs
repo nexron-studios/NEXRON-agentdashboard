@@ -364,15 +364,18 @@ impl Transcript {
     fn user(&mut self, v: &Value, t: i64) {
         let content = &v["message"]["content"];
         let sidechain = v["isSidechain"].as_bool().unwrap_or(false);
+        // A subagent's own kickoff message is no request of the user
         if let Some(text) = content.as_str() {
-            self.user_text(text, v, t);
+            if !sidechain {
+                self.user_text(text, v, t);
+            }
             return;
         }
         let Some(blocks) = content.as_array() else { return };
         for b in blocks.iter().filter(|b| b["type"] == "tool_result") {
             self.tool_result(b, v, t, sidechain);
         }
-        if let Some(text) = first_text(content) {
+        if let Some(text) = first_text(content).filter(|_| !sidechain) {
             self.user_text(text, v, t);
         }
     }
@@ -459,14 +462,18 @@ impl Transcript {
         }
         let s = &mut self.stats;
         s.prompts += 1;
-        s.task_started = t;
         let full = cut(text.trim(), PROMPT_CHARS);
         if s.first_prompt.is_empty() {
             s.first_prompt = full.clone();
         }
+        // A short reply ("ja mach das") continues the task; its subagents stay on the card
+        if s.prompts == 1 {
+            s.task_started = t;
+        }
         if let Some(task) = task_of(text) {
             s.current_task = task;
             s.current_task_is_first = s.prompts == 1;
+            s.task_started = t;
         }
         s.events.push(Event { t, kind: "prompt", label: cut(&one_line(text), 160), sidechain: false });
         s.steps.push(Step::prompt(t, text));
@@ -715,10 +722,12 @@ mod tests {
         let mut t = Transcript::default();
         t.ingest(&lines(&[
             json!({"type": "user", "timestamp": "2026-12-17T18:00:00Z", "entrypoint": "sdk-cli", "message": {"content": "bau mir bitte die neue Kostenseite"}}),
+            json!({"type": "user", "timestamp": "2026-12-17T18:30:00Z", "message": {"content": "ja mach das"}}),
+            json!({"type": "user", "timestamp": "2026-12-17T18:40:00Z", "isSidechain": true, "message": {"content": "Search the repo for every price table and list them"}}),
             json!({"type": "user", "timestamp": "2026-12-17T18:54:47Z", "isCompactSummary": true, "isVisibleInTranscriptOnly": true,
                 "message": {"content": "This session is being continued from a previous conversation that ran out of context."}}),
         ]));
-        assert_eq!((t.stats.prompts, t.stats.current_task.as_str()), (1, "Bau mir bitte die neue Kostenseite"));
+        assert_eq!((t.stats.prompts, t.stats.current_task.as_str()), (2, "Bau mir bitte die neue Kostenseite"));
         assert_eq!(t.stats.task_started, parse_time("2026-12-17T18:00:00Z").unwrap());
         assert_eq!(t.stats.entrypoint, "sdk-cli");
     }

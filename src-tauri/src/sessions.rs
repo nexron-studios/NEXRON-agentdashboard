@@ -46,6 +46,10 @@ pub struct LiveSession {
     pub account: String,
     #[serde(skip)]
     pub profile_dir: PathBuf,
+    /// Start of the oldest process still running this session. With the session open in two
+    /// terminals, background work of the older process is still alive.
+    #[serde(skip)]
+    pub oldest_started_at: Option<i64>,
 }
 
 /// A session another program runs through the SDK (`claude -p --input-format stream-json`), for
@@ -133,8 +137,16 @@ pub fn live_sessions(profiles: &[Profile]) -> Vec<LiveSession> {
     // Wird eine Session in einem zweiten Terminal fortgesetzt, laufen zwei Prozesse auf demselben
     // Transkript. Eine Karte reicht; die zuletzt gestartete ist die, mit der gerade gearbeitet wird.
     out.sort_by_key(|s| std::cmp::Reverse(s.started_at.unwrap_or(0)));
+    let mut oldest: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for s in &out {
+        let started = s.started_at.unwrap_or(0);
+        oldest.entry(s.session_id.clone()).and_modify(|t| *t = (*t).min(started)).or_insert(started);
+    }
     let mut seen = std::collections::HashSet::new();
     out.retain(|s| seen.insert(s.session_id.clone()));
+    for s in &mut out {
+        s.oldest_started_at = oldest.get(&s.session_id).copied();
+    }
     out
 }
 

@@ -72,8 +72,9 @@ fn fetched(succeeded: bool, exit_code: Option<i32>, body: Vec<u8>) -> Fetched {
 /// The address a redirect points to, if it stays on a public https host. curl does not follow
 /// redirects itself: a page could otherwise send the request to a host in the own network.
 fn redirect_target(location: &str) -> Option<&str> {
-    let host = location.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
-    (is_public_domain(host) && !location.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(location)
+    let authority = location.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
+    let host = authority.strip_suffix(":443").unwrap_or(authority).to_ascii_lowercase();
+    (is_public_domain(&host) && !location.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(location)
 }
 
 fn fetch(domain: &str) -> Fetched {
@@ -91,12 +92,13 @@ fn fetch(domain: &str) -> Fetched {
         if location.is_empty() {
             return fetched(out.status.success(), out.status.code(), out.stdout);
         }
+        // A redirect that is not followed says nothing about the site having an icon: not remembered
         match redirect_target(&location) {
             Some(next) => url = next.to_string(),
-            None => return Fetched::Answered(Vec::new()),
+            None => return Fetched::Unreachable,
         }
     }
-    Fetched::Answered(Vec::new())
+    Fetched::Unreachable
 }
 
 /// Erkennt das Bildformat an den ersten Bytes; manche Server liefern statt 404 eine HTML-Seite.
@@ -119,7 +121,11 @@ fn mime_of(bytes: &[u8]) -> Option<&'static str> {
 fn is_public_domain(domain: &str) -> bool {
     let valid_chars = domain.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-');
     let is_ip = domain.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    // curl also reads `0x7f.0.0.1` and `2130706433.` style hosts as addresses
+    let looks_numeric = domain.split('.').any(|label| label.starts_with("0x"))
+        || domain.rsplit('.').next().is_some_and(|last| last.bytes().all(|b| b.is_ascii_digit()));
     valid_chars
+        && !looks_numeric
         && !is_ip
         && domain.len() <= DOMAIN_MAX_LEN
         && domain.contains('.')
@@ -154,6 +160,9 @@ mod tests {
     #[test]
     fn follows_redirects_only_to_public_https_hosts() {
         assert_eq!(redirect_target("https://www.github.com/favicon.ico"), Some("https://www.github.com/favicon.ico"));
+        assert_eq!(redirect_target("https://CDN.site.com:443/favicon.ico"), Some("https://CDN.site.com:443/favicon.ico"));
+        assert_eq!(redirect_target("https://0x7f.0.0.1/admin"), None);
+        assert_eq!(redirect_target("https://site.com:8443/favicon.ico"), None);
         for bad in ["http://github.com/favicon.ico", "https://192.168.1.1/favicon.ico", "https://router.local/x", "https://localhost/x", "https://a.com/x y", "/favicon.png"] {
             assert_eq!(redirect_target(bad), None, "{bad}");
         }

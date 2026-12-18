@@ -627,12 +627,15 @@ fn navigator_target(state: &AppState, machine: Option<&str>, pane_id: Option<&st
     let profile = machine.filter(|m| *m != LOCAL_MACHINE).map(str::to_string);
     let local = herdr::local_navigator().ok_or("herdr läuft auf diesem Rechner nicht")?;
     let mut endpoints = vec![(None, local)];
+    // Rows above the target must be known. A machine that has not answered yet would count as
+    // none and send the keys to the wrong row; machines below the target do not matter.
+    let mut target_passed = profile.is_none();
     for r in state.remotes() {
         let view = r.view();
-        // Its rows are not known yet; counting them as none would send the keys to the wrong row
-        if view.connecting {
+        if view.connecting && !target_passed {
             return Err(format!("{} verbindet noch, gleich noch einmal versuchen", r.label));
         }
+        target_passed |= profile.as_deref() == Some(r.id.as_str());
         endpoints.push((Some(r.id.clone()), view.navigator));
     }
     let mut offset = 0;

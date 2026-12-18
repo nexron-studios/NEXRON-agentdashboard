@@ -94,8 +94,6 @@ function Get-Live($dirs) {
       $raw = [IO.File]::ReadAllText($f.FullName)
       $s = $raw | ConvertFrom-Json
       if (-not $s.sessionId -or -not $s.pid) { continue }
-      # Sessions another program runs through the SDK get no card, so they need no mirror either
-      if ($s.entrypoint -like 'sdk-*') { continue }
       $proc = Get-Process -Id $s.pid
       if (-not $proc) { continue }
       # Same PID, other process: the start time differs by more than a second (FILETIME ticks)
@@ -126,6 +124,30 @@ function Get-Wanted {
   $f = Get-Item $wantFile
   if (-not $f -or ((Get-Date) - $f.LastWriteTime).TotalSeconds -gt $cfg.wantTtlSeconds) { return $null }
   ([IO.File]::ReadAllText($f.FullName)).Trim()
+}
+
+# Own process with a time limit: a hung herdr would otherwise stop every further pass, and the
+# dashboard would reconnect and start one more stuck script each time. stdin is closed at once,
+# herdr must not inherit the SSH session's.
+function Get-HerdrSnapshot {
+  $psi = New-Object Diagnostics.ProcessStartInfo
+  $psi.FileName = $herdrExe
+  $psi.Arguments = 'api snapshot'
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.StandardOutputEncoding = $utf8
+  $p = [Diagnostics.Process]::Start($psi)
+  if (-not $p) { return $null }
+  $p.StandardInput.Close()
+  $reading = $p.StandardOutput.ReadToEndAsync()
+  if (-not $p.WaitForExit([int]$cfg.herdrTimeoutMs)) {
+    $p.Kill()
+    return $null
+  }
+  if (-not $reading.Wait(1000)) { return $null }
+  $reading.Result.Trim()
 }
 
 function Invoke-Pass {
@@ -174,8 +196,7 @@ function Invoke-Pass {
     $out.tails += @{ id = $t.id; len = $head.len; head = $head.data; tail = $tail.data }
   }
 
-  # Piped $null: herdr must not inherit the SSH session's stdin
-  if ($herdrExe -and (Test-Path $herdrExe)) { $out.herdr = ($null | & $herdrExe api snapshot) -join "`n" }
+  if ($herdrExe -and (Test-Path $herdrExe)) { $out.herdr = Get-HerdrSnapshot }
   return $out
 }
 

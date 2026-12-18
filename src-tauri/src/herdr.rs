@@ -34,21 +34,25 @@ pub struct HerdrCache {
     pid_by_terminal: HashMap<String, Option<u32>>,
 }
 
-fn binary() -> &'static Option<PathBuf> {
-    static BIN: OnceLock<Option<PathBuf>> = OnceLock::new();
-    BIN.get_or_init(|| {
-        let installed = std::env::var_os("USERPROFILE")
-            .map(|h| PathBuf::from(h).join(".herdr/packages/standalone/current/herdr.exe"))
-            .filter(|p| p.is_file());
-        installed.or_else(|| run_quiet(&PathBuf::from("herdr"), &["--version"]).map(|_| PathBuf::from("herdr")))
-    })
+/// Only a found herdr is remembered. "Not found" may be a slow start under load or an install
+/// that comes later; remembering it would switch herdr off until the app restarts.
+fn binary() -> Option<&'static PathBuf> {
+    static BIN: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(found) = BIN.get() {
+        return Some(found);
+    }
+    let installed = std::env::var_os("USERPROFILE")
+        .map(|h| PathBuf::from(h).join(".herdr/packages/standalone/current/herdr.exe"))
+        .filter(|p| p.is_file());
+    let found = installed.or_else(|| run_quiet(&PathBuf::from("herdr"), &["--version"]).map(|_| PathBuf::from("herdr")))?;
+    Some(BIN.get_or_init(|| found))
 }
 
 /// Ein herdr-Befehl auf diesem Rechner oder, mit `remote`, über SSH auf einer anderen Machine.
 fn call_on(remote: Option<&Remote>, args: &[&str]) -> Option<Value> {
     let out = match remote {
         Some(r) => r.herdr(args)?,
-        None => run_quiet(binary().as_ref()?, args)?,
+        None => run_quiet(binary()?, args)?,
     };
     let v: Value = serde_json::from_str(&out).ok()?;
     Some(v["result"].clone())
@@ -60,7 +64,7 @@ fn call(args: &[&str]) -> Option<Value> {
 
 /// Gespeicherte SSH-Machines aus `herdr machine list`, nur eingeschaltete: (id, label, ssh-Ziel)
 pub fn saved_machines() -> Vec<(String, String, String)> {
-    let Some(out) = binary().as_ref().and_then(|bin| run_quiet(bin, &["machine", "list", "--json"])) else { return Vec::new() };
+    let Some(out) = binary().and_then(|bin| run_quiet(bin, &["machine", "list", "--json"])) else { return Vec::new() };
     let list: Vec<Value> = serde_json::from_str(&out).unwrap_or_default();
     list.iter()
         .filter(|m| m["enabled"].as_bool().unwrap_or(true))

@@ -32,12 +32,17 @@ const RECONNECT_DELAY: Duration = Duration::from_secs(10);
 const OUT_OF_SYNC: &str = "Spiegel aus dem Takt";
 /// Höchstens so viele Bytes Transkript pro Takt, damit ein frischer Spiegel die Karten nicht blockiert
 const BUDGET_BYTES: u64 = 4_000_000;
-/// More than the 40 the list shows: transcripts of SDK sessions are among them and get no row
-const RECENT_LIMIT: usize = 150;
-/// Frames come every 2 s. Without one for this long the script on the machine hangs (ssh's own
+const RECENT_LIMIT: usize = 60;
+/// Frames come every 2 s. With no byte for this long the script on the machine hangs (ssh's own
 /// keepalive still answers then), and the cards would show the last state for hours.
 const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+/// Extra time until the first byte: ssh connect, PowerShell start and the process scan of the script
+const FIRST_FRAME_GRACE: Duration = Duration::from_secs(60);
+/// A large frame is read in pieces, each of which counts as a sign of life on a slow link
+const READ_PIECE: usize = 64 * 1024;
 const WATCHDOG_TICK: Duration = Duration::from_secs(1);
+/// herdr answers the snapshot in milliseconds; a hung one must not stop the script's passes
+const HERDR_TIMEOUT: Duration = Duration::from_secs(5);
 const STALLED: &str = "Machine antwortet nicht mehr";
 /// A single command on the machine (herdr, the want file); ssh connects within 5 s
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
@@ -264,7 +269,7 @@ impl Remote {
             .spawn()
             .map_err(|e| format!("ssh ließ sich nicht starten: {e}"))?;
         let stdout = child.stdout.take().ok_or("kein stdout")?;
-        *self.last_frame.lock().unwrap() = Instant::now();
+        *self.last_frame.lock().unwrap() = Instant::now() + FIRST_FRAME_GRACE;
         let child = Mutex::new(child);
         let (done, stalled) = (AtomicBool::new(false), AtomicBool::new(false));
         let result = std::thread::scope(|scope| {
@@ -272,6 +277,7 @@ impl Remote {
             scope.spawn(|| {
                 while !done.load(Ordering::Relaxed) {
                     std::thread::sleep(WATCHDOG_TICK);
+                    // `elapsed` of a time still ahead (the grace) is zero
                     if self.last_frame.lock().unwrap().elapsed() > FRAME_TIMEOUT {
                         stalled.store(true, Ordering::Relaxed);
                         let _ = child.lock().unwrap().kill();
@@ -312,11 +318,14 @@ impl Remote {
                 // PowerShell-Fehlermeldungen kommen als CLIXML auf stdout, nicht als Rahmen
                 return Err(format!("Unerwartete Antwort: {}", header.trim().chars().take(120).collect::<String>()));
             };
+            *self.last_frame.lock().unwrap() = Instant::now();
             let mut buf = vec![0; len];
-            out.read_exact(&mut buf).map_err(|e| e.to_string())?;
+            for piece in buf.chunks_mut(READ_PIECE) {
+                out.read_exact(piece).map_err(|e| e.to_string())?;
+                *self.last_frame.lock().unwrap() = Instant::now();
+            }
             let frame: Frame = serde_json::from_slice(&buf).map_err(|e| format!("Antwort nicht lesbar: {e}"))?;
             self.apply(frame)?;
-            *self.last_frame.lock().unwrap() = Instant::now();
         }
         Ok(())
     }
@@ -465,6 +474,7 @@ fn sync_command(offsets: &HashMap<String, u64>) -> String {
         "tailsPerPass": TAILS_PER_PASS,
         "wantFile": WANT_FILE,
         "wantTtlSeconds": WANT_TTL.as_secs(),
+        "herdrTimeoutMs": HERDR_TIMEOUT.as_millis() as u64,
     });
     let b64 = base64::engine::general_purpose::STANDARD;
     powershell_command(&SCRIPT.replace("__CONFIG__", &b64.encode(config.to_string())))

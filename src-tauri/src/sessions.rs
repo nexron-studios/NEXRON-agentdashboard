@@ -329,17 +329,19 @@ pub fn stdout_within(mut cmd: Command, limit: Duration) -> Option<String> {
     let deadline = Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+            Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(WAIT_TICK),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                break None;
+                // Not joining the reader: a helper the child started may keep the pipe open, and
+                // waiting for its end would hang just like the command did
+                return None;
             }
         }
     };
     let out = reader.join().ok()?.ok()?;
-    status?.success().then(|| String::from_utf8_lossy(&out).into_owned())
+    status.success().then(|| String::from_utf8_lossy(&out).into_owned())
 }
 
 #[cfg(all(test, not(windows)))]
